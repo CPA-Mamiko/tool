@@ -29,7 +29,7 @@ docs: https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/list-forms�
 |---|---|---|
 | 回答の一覧 | `POST https://www.wixapis.com/form-submission-service/v4/submissions/namespace/query` body: `{"query":{"filter":{"formId":"<formId>","namespace":"wix.form_app.form"},"sort":[{"fieldName":"createdDate","order":"DESC"}],"cursorPaging":{"limit":10}}}` | https://dev.wix.com/docs/api-reference/crm/forms/form-submissions/query-submissions-by-namespace |
 | 回答1件 | `GET https://www.wixapis.com/form-submission-service/v4/submissions/{submissionId}` | https://dev.wix.com/docs/api-reference/crm/forms/form-submissions/get-submission |
-| 予約の検索 | `POST https://www.wixapis.com/_api/bookings-reader/v2/extended-bookings/query` | https://dev.wix.com/docs/api-reference/business-solutions/bookings/bookings/bookings-reader-v2/query-extended-bookings |
+| 予約の検索 | `POST https://www.wixapis.com/bookings/bookings-reader/v2/extended-bookings/query` body: `{"query":{"sort":[{"fieldName":"createdDate","order":"DESC"}],"cursorPaging":{"limit":50}}}`（2026-09-30 に動作確認済み） | https://dev.wix.com/docs/api-reference/business-solutions/bookings/bookings/bookings-reader-v2/query-extended-bookings |
 
 - 回答の `submissions` はフィールドの `target`（例 `first_name`、`email_4f2a`）をキーにした値の集まり。
   PDF の項目名にはフォーム定義の `label`（英日併記のラベル）を使う。ラベルは Get Form / List Forms の
@@ -37,6 +37,22 @@ docs: https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/list-forms�
 - 予約検索のフィルタに使えるフィールドは限られる（docs の Supported Filters を読む）。
   日付で絞ってから、メールアドレス・氏名の照合はコード側で行う。日付は UTC で指定する。
 - 呼び出す前に、docs で request body の形を確かめること（推測で body を作らない）。
+- 予約の中身は `extendedBookings[].booking` にある: サービス名 `bookedEntity.title`、日時 `startDate`、
+  予約者 `contactDetails`（`firstName`・`lastName`・`email`・`phone`）、予約時の質問 `additionalFields[]`（`label`・`value`）。
+
+### 初回面談のサービス（手順 3-2 の対象）
+
+| サービス名（`bookedEntity.title`） | 予約時の質問 |
+|---|---|
+| 来社によるご相談　Consulting in person | 会社名、メッセージ、複数行の住所 |
+| オンラインご相談　 Online meeting  (弊社ourZOOM) | 同上 |
+| オンラインご相談（御社指定 your web meeting) | 同上 |
+| Meeting at Your Office | メッセージ、複数行の住所 |
+| ご訪問　Talk in your office | なし |
+
+対象外（既存クライアント・社内向け）: `クライアント来社面談　Consulting in person　Costomer`、`Project meeting`、
+`Dinner Meeting`、`Lunch Meeting`、`オンライン面談-Instruction-only online session`、`研修`。
+サービスが増えたり名前が変わったりしたら、この表を更新する。
 
 ## Dropbox
 

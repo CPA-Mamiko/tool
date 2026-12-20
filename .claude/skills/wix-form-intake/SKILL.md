@@ -1,6 +1,6 @@
 ---
 name: wix-form-intake
-description: Wix のフォーム（「Personal information／基本情報（個人）」「Company information／基本情報（法人）」「アドバイザー登録フォーム」）に回答が届いたら、回答内容を PDF にして Dropbox の保存先に入れるスキル。個人・法人はクライアントフォルダの Basic フォルダ（無ければ新しく作る）、アドバイザーは GENERAL/Advisor/<氏名> に保存する。そのクライアントにアポイントメント（Wix Bookings／Google カレンダーの面談予約）が入っていれば、面談に先立ってヒアリングメモと基本知識の解説を含むワークブック（.xlsx）を作り、クライアントフォルダの Workbook フォルダに保存する。「Wix にフォームが来た」「基本情報が届いた」「Company information が来た」「got a new submission」「フォームの PDF を保存して」「Basic に入れて」「アドバイザー登録が来た」「面談前のワークブックを作って」「ヒアリングメモを用意して」などと言われたら必ず使う。毎朝の受信整理で Wix の通知メールを見つけたときにも使う。
+description: Wix のフォーム（「Personal information／基本情報（個人）」「Company information／基本情報（法人）」「アドバイザー登録フォーム」）に回答が届いたら、回答内容を PDF にして Dropbox の保存先に入れるスキル。個人・法人はクライアントフォルダの Basic フォルダ（無ければ新しく作る）、アドバイザーは GENERAL/Advisor/<氏名> に保存する。そのクライアントにアポイントメント（Wix Bookings／Google カレンダーの面談予約）が入っていれば、面談に先立ってヒアリングメモと基本知識の解説を含む日英併記のワークブック（.xlsx）を作り、クライアントフォルダの Workbook フォルダに保存する。Wix に初回面談（来社・オンラインのご相談）の新規予約が入ったときは、フォームの回答が無くても予約情報からワークブックを作る。「新しい問い合わせを処理して」「新規予約を処理して」「初回面談が入った」「Wix にフォームが来た」「基本情報が届いた」「Company information が来た」「got a new submission」「フォームの PDF を保存して」「Basic に入れて」「アドバイザー登録が来た」「面談前のワークブックを作って」「ヒアリングメモを用意して」などと言われたら必ず使う。毎朝の受信整理で Wix の通知メールを見つけたときにも使う。定期実行はせず、頼まれたときに動かす。
 ---
 
 # Wix フォーム → Dropbox（Basic / Advisor）＋面談前ワークブック
@@ -12,6 +12,10 @@ Wix のフォームに回答が届いたときの一連の処理。
    - 個人・法人 → `<区分>/<クライアント名>/Basic`
    - アドバイザー → `GENERAL/Advisor/<氏名>`
 3. アポイントメントがあれば、面談前のワークブックを `<区分>/<クライアント名>/Workbook` に保存する（個人・法人のみ）
+4. Wix に初回面談の新規予約が入っていれば、フォームの回答が無くても予約内容からワークブックを作る（手順 3-2）
+
+**動かし方:** 「新しい問い合わせを処理して」と頼まれたときに、手順1〜8をまとめて実行する。
+定期実行（Routine）は、新しい回答が無くても毎回使用量がかかるので使わない。
 
 設定値（サイト ID、フォーム ID、フォルダ）は `references/config.md`、
 ワークブックの構成と書き方は `references/workbook-spec.md` にある。
@@ -21,10 +25,12 @@ Wix のフォームに回答が届いたときの一連の処理。
 - Wix の通知メール（差出人 `contact@tokyoadvisory.com`、件名 `… got a new submission`）には **PDF は付いていない**。
   回答の中身は通知メール本文か、Wix の Form Submissions API で取る。
 - Wix には回答を PDF で取り出す公開 API が無い。そのため **回答データから `scripts/submission_to_pdf.py` で PDF を作る**。
-- Dropbox コネクタはバイナリ（PDF・xlsx）をアップロードできない。そのため次のどちらかで保存する:
-  - **A. ローカルの Dropbox 同期フォルダに書ける場合**（デスクトップ版でチームフォルダが同期されているなど）:
+- 作った PDF・xlsx は次の順で保存する:
+  - **A. Dropbox `put_file`（通常）**: ローカルのファイルを保存先へ直接アップロードする（手順7）。
+    マイナンバー入りの PDF がメールの送信済みフォルダに残らないので、こちらを優先する。
+  - **B. ローカルの Dropbox 同期フォルダに書ける場合**（デスクトップ版でチームフォルダが同期されているなど）:
     その場所に直接保存する。
-  - **B. それ以外（通常）**: Email to Dropbox を経由する。
+  - **C. `put_file` が使えない場合のみ**: Email to Dropbox を経由する。
     Gmail `send_message` で、ファイルを添付したメールを Email to Dropbox のアドレスへ送り、
     Dropbox の `Email Attachments` に保存されたファイルを `move` で保存先へ移す。
     アドレスと `Email Attachments` の場所は `gmail-attachment-to-dropbox` スキルの `references/config.md` と同じものを使う。
@@ -35,7 +41,11 @@ Wix のフォームに回答が届いたときの一連の処理。
 ### 1. 新しい回答を見つける
 
 - ユーザーが人や通知メールを指定したらそれを使う。
-- 指定が無い場合は Gmail で未処理の通知を探す:
+- 「新しい問い合わせを処理して」のように指定が無い場合は、次の2つを合わせて未処理の回答を集める:
+  - Wix API: `config.md` の各フォームについて Query Submissions By Namespace を `createdDate` の新しい順に呼び、
+    直近14日の回答を取る。保存先の `Basic`（アドバイザーは `GENERAL/Advisor/<氏名>`）に同じ名前の PDF が
+    既にあるものは処理済みとして除く。
+  - Gmail で未処理の通知を探す（API で取れなかった回答の拾い漏れ防止）:
   `from:contact@tokyoadvisory.com subject:"got a new submission" -label:Wix保存済 newer_than:14d`
   - 件名のフォーム名で種類を判定する（`Personal information`、`Company information`、`アドバイザー登録フォーム`）。
     「Contact」「相談」「メッセージ」など、その他のフォームはこのスキルの対象外（問合せは `inquiry-intake` スキル）。
@@ -65,8 +75,9 @@ Wix のフォームに回答が届いたときの一連の処理。
    「株式会社」の有無）を考慮する。
 2. 見つからなければ Dropbox `search`（`include_folders: true`）で氏名・メールアドレスのドメイン・会社名を検索する。
    Gmail で同じメールアドレスとのやり取りを探し、既存クライアントか、どの業務（米国申告・相続等）かを確かめる。
-3. 個人の区分（INDIVIDUAL / USA / INHERITANCE）は、既存フォルダがあればそれに従う。新規の場合は、
-   問合せ内容が米国税務中心なら `USA`、相続なら `INHERITANCE`、それ以外は `INDIVIDUAL` を提案する。
+3. 個人の区分（INDIVIDUAL / USA / INHERITANCE）は、既存フォルダがあればそれに従う。
+   新規の場合は、業務の内容にかかわらず **いったん `INDIVIDUAL` に作る**（USA・INHERITANCE へは後でユーザーが移す）。
+   米国申告・相続の案件と分かる場合は、報告に「USA／INHERITANCE へ移す候補」と書く。
 4. 候補が複数あって決められない場合は「要確認」にして、ユーザーに選んでもらう。
 
 **フォルダが無い場合**は作る（`create_folder` は親から順に1階層ずつ）:
@@ -89,6 +100,23 @@ Wix のフォームに回答が届いたときの一連の処理。
 
 見つかったら、日時（日本時間）・形式（Zoom／来社／電話）・サービス名を控える。
 見つからなければワークブックは作らず、報告に「アポイントメントなし」と書く。
+
+### 3-2. 初回面談の新規予約を確認する（フォームの回答が無くても）
+
+「新しい問い合わせを処理して」と頼まれたら、フォームとは別に Wix の新規予約も確認する。
+
+1. Query Extended Bookings で `createdDate` の新しい順に取り、直近14日に作られ、`startDate` が今日以降で、
+   `status` が `CONFIRMED` の予約を選ぶ。
+2. サービス名（`bookedEntity.title`）が `config.md` の「初回面談のサービス」に当たるものだけを対象にする。
+   既存クライアント向け（`クライアント来社面談 … Costomer`、`Project meeting` 等）は対象外。
+3. 予約者の氏名・メールアドレスで、クライアントフォルダと `Workbook` にその面談日のワークブックが既に無いかを確かめる。
+   あれば処理済みとして除く。
+4. 材料は予約内容（`contactDetails` の氏名・メール・電話、`additionalFields` の「会社名」「メッセージ」「住所」）と、
+   同じアドレスとの Gmail のやり取り、同じアドレスのフォーム回答（あれば）。
+   `会社名` があり法人の相談と分かれば `CORPORATION/<法人名>`、それ以外は `INDIVIDUAL/<氏名>` を保存先にする。
+5. クライアントフォルダ・`Workbook` が無ければ作る（手順2と同じ要領。`Basic` はフォーム回答が届くまで作らない）。
+6. 手順4の計画表に「予約のみ（フォーム未回答）」として載せ、了承後に手順6でワークブックを作る。
+   基本情報フォームが未回答なら、報告で `personal-infomation`／`corporate-info` スキルでの依頼を提案する。
 
 ### 4. 計画を提示して確認を取る（必須）
 
@@ -125,9 +153,21 @@ Wix のフォームに回答が届いたときの一連の処理。
 
 ### 7. Dropbox に保存する
 
-**A. ローカル同期フォルダがある場合**: 保存先に直接書き込む。
+**A. Dropbox `put_file`（通常）**:
 
-**B. Email to Dropbox 経由（通常）**:
+1. 保存先フォルダがあることを確かめる（`put_file` は親フォルダを作らない。無ければ手順2の要領で先に作る）。
+2. `put_file` を作成モードで呼ぶ: `destination_path` に `<保存先>/<ファイル名>`（ns_path `ns:15080112371//…` を推奨）、
+   `file` にローカルファイルの `id`（絶対パス）・`name`・`mimeType`・`size`・SHA-256 の `digest` を渡す
+   （PDF は `application/pdf`、xlsx は `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`）。
+   ファイルの中身（base64）は渡さない。アップロードはホストが行う。
+3. 同じ名前のファイルが既にあると失敗する（上書きしない）。その場合は「保存済み」として扱うか、
+   再回答なら日付付きの別名（`…_<YYYYMMDD>.pdf`）で保存し直す。
+4. `status: "completed"` の `path_display` を報告に使う。`SAVE_OUTCOME_UNKNOWN` のときは、
+   新しく保存し直す前に保存先を `list_folder` で確かめる。
+
+**B. ローカル同期フォルダがある場合**: 保存先に直接書き込む。
+
+**C. Email to Dropbox 経由（`put_file` が使えない場合のみ）**:
 
 1. Gmail `send_message` で Email to Dropbox のアドレス宛に送る。
    件名 `[Wix] <ファイル名>`、本文は空でよい。`attachments` に PDF（とワークブック）を base64 で添付する
@@ -138,7 +178,8 @@ Wix のフォームに回答が届いたときの一連の処理。
    `status: in_progress` なら `check_job_status` で完了を確かめる。
 4. 同じファイルが2つ保存されていたら、付番の無い方を移し、もう一方はサイズが同じことを確かめてから
    削除してよいかユーザーに確認する。
-5. 送信済みフォルダに Email to Dropbox 宛のメールが残るが問題ない。
+5. 送信済みフォルダに Email to Dropbox 宛のメール（添付付き）が残る。マイナンバー等を含む PDF を送った場合は、
+   保存を確かめたあと、その送信メールをゴミ箱に移してよいかユーザーに確認する。
 
 ### 8. 後処理と報告
 
